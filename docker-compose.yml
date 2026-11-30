@@ -7,4 +7,21 @@ services:
       - "52773:52773"
     volumes:
       - ./src:/opt/irisapp/src
+      - iris-data:/dur
+    environment:
+      - ISC_DATA_DIRECTORY=/dur/iris
     restart: unless-stopped
+
+  iris-lab4:
+    image: intersystems/iris-community:latest-em
+    container_name: iris-lab4
+    ports:
+      - "1973:1972"
+      - "52774:52773"
+    volumes:
+      - ./src:/opt/irisapp/src
+    restart: unless-stopped
+
+volumes:
+  iris-data:
+    name: iris-lab-data
