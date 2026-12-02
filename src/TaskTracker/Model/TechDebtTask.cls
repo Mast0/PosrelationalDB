@@ -8,4 +8,13 @@ Property MaintainabilityGain As %Integer(MAXVAL = 10, MINVAL = 1, POPSPEC = "Int
 
 Property ImpactedFiles As list Of %String(MAXLEN = 250, POPSPEC = "##class(TaskTracker.Model.PopUtils).FileGen():3");
 
+/// Вибірка задач технічного боргу за мінімальним виграшем підтримуваності.
+Query HighImpact(minGain As %Integer = 5) As %SQLQuery(CONTAINID = 1)
+{
+SELECT %ID, Code, Title, AffectedModule, MaintainabilityGain, Status, Assignee->FullName AS AssigneeName
+FROM TaskTracker_Model.TechDebtTask
+WHERE MaintainabilityGain >= :minGain
+ORDER BY MaintainabilityGain DESC, Code
+}
+
 }

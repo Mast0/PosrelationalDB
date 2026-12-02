@@ -32,4 +32,13 @@ Method OnPopulate() As %Status
     Return $$$OK
 }
 
+/// Коментарі до конкретної задачі за її кодом через неявне з'єднання.
+Query ByWorkItemCode(itemCode As %String) As %SQLQuery(CONTAINID = 1)
+{
+SELECT %ID, WorkItem->Code AS WorkItemCode, WorkItem->Title AS WorkItemTitle, Author->FullName AS AuthorName, IsInternal, CreatedAt, Text
+FROM TaskTracker_Model.Comment
+WHERE WorkItem->Code = :itemCode
+ORDER BY CreatedAt
+}
+
 }

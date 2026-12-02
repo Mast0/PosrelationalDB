@@ -22,7 +22,7 @@ ClassMethod Run()
     }
 
     Do ..ClearAll()
-    Write "--- КП №4: створення та збереження об'єктів у БД IRIS ---",!
+    Write "створення та збереження об'єктів у БД IRIS",!
 
     // 1. Developer (2 об'єкти) + вбудовані ContactInfo (2 об'єкти) + масив SkillLevels
     Set dev1 = ##class(TaskTracker.Model.Developer).%New()

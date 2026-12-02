@@ -78,4 +78,152 @@ Method OnPopulate() As %Status
     Return $$$OK
 }
 
+/// Пошук задач за статусом з використанням неявних з'єднань (->).
+Query ByStatus(status As %String = "Todo") As %SQLQuery(CONTAINID = 1)
+{
+SELECT %ID, Code, Title, Status, Priority, BaseHours, EstimatedCost, Assignee->FullName AS AssigneeName, Sprint->Project->Key AS ProjectKey
+FROM TaskTracker_Model.WorkItem
+WHERE Status = :status
+ORDER BY Code
+}
+
+/// COS-запит (%Query): відбір ресурсомістких задач з розрахунковою вартістю не нижче minCost.
+Query HighCostItems(minCost As %Numeric = 500) As %Query(ROWSPEC = "Code:%String,Title:%String,Status:%String,AssigneeName:%String,ProjectKey:%String,EstimatedCost:%Numeric")
+{
+}
+
+ClassMethod HighCostItemsExecute(ByRef qHandle As %Binary, minCost As %Numeric = 500) As %Status
+{
+    Kill qHandle
+    Set rowIdx = 0
+    Set id = ""
+    For {
+        Set id = $Order(^TaskTracker.Model.WorkItemD(id))
+        Quit:id=""
+        Set obj = ##class(TaskTracker.Model.WorkItem).%OpenId(id)
+        Continue:'$IsObject(obj)
+        If obj.EstimatedCost >= minCost {
+            Set rowIdx = rowIdx + 1
+            Set assigneeName = $Select($IsObject(obj.Assignee):obj.Assignee.FullName, 1:"")
+            Set projKey = $Select($IsObject(obj.Sprint)&&$IsObject(obj.Sprint.Project):obj.Sprint.Project.Key, 1:"")
+            Set qHandle(rowIdx) = $ListBuild(obj.Code, obj.Title, obj.Status, assigneeName, projKey, obj.EstimatedCost)
+        }
+    }
+    Set qHandle("currRow") = 1
+    Return $$$OK
+}
+
+ClassMethod HighCostItemsFetch(ByRef qHandle As %Binary, ByRef Row As %List, ByRef AtEnd As %Integer = 0) As %Status [ PlaceAfter = HighCostItemsExecute ]
+{
+    Set idx = $Get(qHandle("currRow"), 1)
+    If $Data(qHandle(idx)) {
+        Set Row = qHandle(idx)
+        Set qHandle("currRow") = idx + 1
+        Set AtEnd = 0
+    } Else {
+        Set Row = ""
+        Set AtEnd = 1
+    }
+    Return $$$OK
+}
+
+ClassMethod HighCostItemsClose(ByRef qHandle As %Binary) As %Status [ PlaceAfter = HighCostItemsExecute ]
+{
+    Kill qHandle
+    Return $$$OK
+}
+
+/// Динамічний SQL-пошук задач (%SQL.Statement) із довільною комбінацією фільтрів і неявним з'єднанням (->).
+ClassMethod SearchDynamic(status As %String = "", projectKey As %String = "", minHours As %Numeric = 0, showOutput As %Boolean = 1) As %Integer
+{
+    Set sql = "SELECT Code, Title, Status, BaseHours, EstimatedCost, Assignee->FullName AS AssigneeName, Sprint->Project->Key AS ProjectKey, Sprint->Number AS SprintNum FROM TaskTracker_Model.WorkItem WHERE 1=1"
+    Set args = 0
+    If status '= "" {
+        Set sql = sql_" AND Status = ?"
+        Set args($Increment(args)) = status
+    }
+    If projectKey '= "" {
+        Set sql = sql_" AND Sprint->Project->Key = ?"
+        Set args($Increment(args)) = projectKey
+    }
+    If minHours > 0 {
+        Set sql = sql_" AND BaseHours >= ?"
+        Set args($Increment(args)) = minHours
+    }
+    Set sql = sql_" ORDER BY EstimatedCost DESC, Code"
+
+    Set stmt = ##class(%SQL.Statement).%New()
+    Set sc = stmt.%Prepare(sql)
+    If $$$ISERR(sc) {
+        If showOutput {
+            Do $System.Status.DisplayError(sc)
+        }
+        Return 0
+    }
+    Set rs = stmt.%Execute(args...)
+    If rs.%SQLCODE < 0 {
+        If showOutput {
+            Write "Помилка динамічного запиту, SQLCODE=",rs.%SQLCODE,!
+        }
+        Return 0
+    }
+
+    Set count = 0
+    While rs.%Next() {
+        Set count = count + 1
+        If showOutput {
+            Write "  ",rs.%Get("Code")," (",rs.%Get("ProjectKey")," #",rs.%Get("SprintNum"),") | ",rs.%Get("Title")," | ",rs.%Get("Status")," | ",rs.%Get("BaseHours")," год | ",rs.%Get("EstimatedCost")," грн | ",rs.%Get("AssigneeName"),!
+        }
+    }
+    Return count
+}
+
+/// Оновлення статусу задачі за її кодом
+ClassMethod UpdateStatusByCode(code As %String, newStatus As %String) As %Status
+{
+    New SQLCODE
+    &sql(UPDATE TaskTracker_Model.WorkItem
+         SET Status = :newStatus
+         WHERE Code = :code)
+    If SQLCODE = 0 {
+        Return $$$OK
+    }
+    If SQLCODE = 100 {
+        Return $$$ERROR($$$GeneralError, "Задачу не знайдено: "_code)
+    }
+    Return $$$ERROR($$$GeneralError, "Помилка оновлення статусу, SQLCODE="_SQLCODE)
+}
+
+/// Тригер аудиту створення, зміни статусу та видалення задач у глобалі ^TaskTrackerAudit.
+Trigger AuditWorkItemChanges [ Event = INSERT/UPDATE/DELETE, Foreach = row/object, Time = AFTER ]
+{
+    Set op = {%%OPERATION}
+    Set oldStatus = $Select(op="INSERT":"", 1:{Status*O})
+    Set newStatus = $Select(op="DELETE":"", 1:{Status*N})
+    Set seq = $Increment(^TaskTrackerAudit)
+    Set ^TaskTrackerAudit(seq) = $ListBuild($ZDateTime($Horolog, 3), op, {%%ID}, {Code}, oldStatus, newStatus)
+}
+
+/// Очищення журналу аудиту тригера.
+ClassMethod ClearAuditLog()
+{
+    Kill ^TaskTrackerAudit
+    Quit
+}
+
+/// Виведення записів журналу аудиту тригера з глобала ^TaskTrackerAudit.
+ClassMethod PrintAuditLog() As %Integer
+{
+    Set count = 0
+    Set seq = ""
+    For {
+        Set seq = $Order(^TaskTrackerAudit(seq))
+        Quit:seq=""
+        Set entry = ^TaskTrackerAudit(seq)
+        Set count = count + 1
+        Write "  #",seq," [",$List(entry, 1),"] ",$List(entry, 2)," | ID=",$List(entry, 3)," | Code=",$List(entry, 4)," | Status: '",$List(entry, 5),"' -> '",$List(entry, 6),"'",!
+    }
+    Return count
+}
+
 }

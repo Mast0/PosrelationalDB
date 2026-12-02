@@ -53,4 +53,33 @@ Method OnPopulate() As %Status
     Return $$$OK
 }
 
+/// Спринти обраного проєкту за його ключем через неявне з'єднання (->).
+Query ByProjectKey(projectKey As %String) As %SQLQuery(CONTAINID = 1)
+{
+SELECT %ID, Project->Key AS ProjectKey, Number, Goal, DurationDays, CapacityHours, ScrumMaster->FullName AS ScrumMasterName
+FROM TaskTracker_Model.Sprint
+WHERE Project->Key = :projectKey
+ORDER BY Number
+}
+
+/// Агреговане навантаження спринту: кількість задач, години та вартість
+ClassMethod GetWorkloadSummary(sprintId As %String, Output taskCount As %Integer, Output totalHours As %Numeric, Output totalCost As %Numeric) As %Status
+{
+    New SQLCODE
+    Set taskCount = 0
+    Set totalHours = 0
+    Set totalCost = 0
+    &sql(SELECT COUNT(*), SUM(BaseHours), SUM(EstimatedCost)
+         INTO :taskCount, :totalHours, :totalCost
+         FROM TaskTracker_Model.WorkItem
+         WHERE Sprint = :sprintId)
+    If (SQLCODE '= 0) && (SQLCODE '= 100) {
+        Return $$$ERROR($$$GeneralError, "Помилка розрахунку навантаження спринту, SQLCODE="_SQLCODE)
+    }
+    Set taskCount = +$Get(taskCount)
+    Set totalHours = +$Get(totalHours)
+    Set totalCost = +$Get(totalCost)
+    Return $$$OK
+}
+
 }

@@ -8,4 +8,12 @@ Property Phone As %String(POPSPEC = "USPhone()");
 
 Property Telegram As %String(POPSPEC = "##class(TaskTracker.Model.PopUtils).TelegramGen()");
 
+/// Довідник контактів усіх розробників.
+Query Directory() As %SQLQuery(CONTAINID = 1)
+{
+SELECT %ID, CorporateId, FullName, Contacts_Email, Contacts_Phone, Contacts_Telegram
+FROM TaskTracker_Model.Developer
+ORDER BY FullName
+}
+
 }

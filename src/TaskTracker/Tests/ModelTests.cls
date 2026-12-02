@@ -11,12 +11,14 @@ Method OnBeforeAllTests() As %Status
 Method OnBeforeOneTest(testname As %String) As %Status
 {
     Do ##class(TaskTracker.Model.Demo).ClearAll()
+    Do ##class(TaskTracker.Model.WorkItem).ClearAuditLog()
     Return $$$OK
 }
 
 Method OnAfterAllTests() As %Status
 {
     Do ##class(TaskTracker.Model.Demo).ClearAll()
+    Do ##class(TaskTracker.Model.WorkItem).ClearAuditLog()
     Return $$$OK
 }
 
@@ -367,6 +369,136 @@ Method TestAutomaticPopulation()
     Do $$$AssertTrue(rsSpr.%Next(), "Populated Sprint found")
     Set sampleSpr = ##class(TaskTracker.Model.Sprint).%OpenId(rsSpr.%GetData(1))
     Do $$$AssertTrue(sampleSpr.DurationDays > 0, "Populated Sprint DurationDays > 0")
+}
+
+/// Перевірка IdKey, запитів усіх класів (включно з COS %Query), вбудованого/динамічного SQL, -> та тригера.
+Method TestLab6QueriesSqlTriggerAndIdKey()
+{
+    Set dev1 = ..CreateDev("DEV-L6A", 100)
+    Set dev1.Role = "Backend Developer"
+    Do $$$AssertStatusOK(dev1.%Save(), "Developer 1 saved")
+    Do $$$AssertEquals(dev1.%Id(), "DEV-L6A", "Developer IdKey equals CorporateId")
+
+    Set dev2 = ..CreateDev("DEV-L6B", 300)
+    Set dev2.Role = "Backend Developer"
+    Do $$$AssertStatusOK(dev2.%Save(), "Developer 2 saved")
+
+    Set proj = ..CreateProj("PRJL6", dev1)
+    Set proj.AllocatedBudget = 25000
+    Do $$$AssertStatusOK(proj.%Save(), "Project saved")
+    Do $$$AssertEquals(proj.%Id(), "PRJL6", "Project IdKey equals Key")
+
+    Set spr = ..CreateSprint(proj, 1, dev1)
+    Do $$$AssertStatusOK(spr.%Save(), "Sprint saved")
+    Do $$$AssertEquals(spr.%Id(), "PRJL6||1", "Child Sprint ID uses Project IdKey")
+
+    Set feat = ##class(TaskTracker.Model.FeatureTask).%New()
+    Set feat.Code = "FEAT-L6"
+    Set feat.Title = "Lab6 Feature"
+    Set feat.Status = "Todo"
+    Set feat.BaseHours = 5
+    Set feat.Assignee = dev2
+    Set feat.Sprint = spr
+    Set feat.StoryPoints = 8
+    Do $$$AssertStatusOK(feat.%Save(), "FeatureTask saved (EstimatedCost=1500)")
+
+    Set bug = ##class(TaskTracker.Model.BugReport).%New()
+    Set bug.Code = "BUG-L6"
+    Set bug.Title = "Lab6 Bug"
+    Set bug.Status = "InProgress"
+    Set bug.BaseHours = 2
+    Set bug.Assignee = dev1
+    Set bug.Sprint = spr
+    Set bug.Severity = "Critical"
+    Do $$$AssertStatusOK(bug.%Save(), "BugReport saved (EstimatedCost=200)")
+
+    Set debt = ##class(TaskTracker.Model.TechDebtTask).%New()
+    Set debt.Code = "DEBT-L6"
+    Set debt.Title = "Lab6 Debt"
+    Set debt.Status = "Todo"
+    Set debt.BaseHours = 3
+    Set debt.Assignee = dev1
+    Set debt.Sprint = spr
+    Set debt.AffectedModule = "Core"
+    Set debt.MaintainabilityGain = 9
+    Do $$$AssertStatusOK(debt.%Save(), "TechDebtTask saved (EstimatedCost=300)")
+
+    Set comm = ##class(TaskTracker.Model.Comment).%New()
+    Set comm.Text = "Review comment"
+    Set comm.CreatedAt = $ZDateTime($Horolog, 3)
+    Set comm.Author = dev1
+    Set comm.WorkItem = feat
+    Do $$$AssertStatusOK(comm.%Save(), "Comment saved")
+
+    // Перевірка класових запитів (%SQLQuery та COS %Query)
+    Do $$$AssertEquals(..CountQueryRows("TaskTracker.Model.ContactInfo:Directory"), 2, "ContactInfo:Directory count")
+    Do $$$AssertEquals(..CountQueryRows("TaskTracker.Model.Developer:ByRole", "Backend Developer"), 2, "Developer:ByRole count")
+    Do $$$AssertEquals(..CountQueryRows("TaskTracker.Model.Project:ByMinBudget", 20000), 1, "Project:ByMinBudget count")
+    Do $$$AssertEquals(..CountQueryRows("TaskTracker.Model.Sprint:ByProjectKey", "PRJL6"), 1, "Sprint:ByProjectKey count")
+    Do $$$AssertEquals(..CountQueryRows("TaskTracker.Model.WorkItem:ByStatus", "Todo"), 2, "WorkItem:ByStatus count")
+    Do $$$AssertEquals(..CountQueryRows("TaskTracker.Model.WorkItem:HighCostItems", 1000), 1, "WorkItem:HighCostItems COS query count")
+    Do $$$AssertEquals(..CountQueryRows("TaskTracker.Model.FeatureTask:ByMinStoryPoints", 5), 1, "FeatureTask:ByMinStoryPoints count")
+    Do $$$AssertEquals(..CountQueryRows("TaskTracker.Model.BugReport:BySeverity", "Critical"), 1, "BugReport:BySeverity count")
+    Do $$$AssertEquals(..CountQueryRows("TaskTracker.Model.TechDebtTask:HighImpact", 8), 1, "TechDebtTask:HighImpact count")
+    Do $$$AssertEquals(..CountQueryRows("TaskTracker.Model.Comment:ByWorkItemCode", "FEAT-L6"), 1, "Comment:ByWorkItemCode count")
+
+    // Простий вбудований SQL
+    Set avgRate = ##class(TaskTracker.Model.Developer).GetAverageRateByRole("Backend Developer", .devCnt)
+    Do $$$AssertEquals(devCnt, 2, "Embedded SQL COUNT for Backend Developer")
+    Do $$$AssertEquals(avgRate, 200, "Embedded SQL AVG for Backend Developer")
+
+    Do $$$AssertStatusOK(##class(TaskTracker.Model.Project).UpdateBudgetByKey("PRJL6", 30000), "Embedded SQL UPDATE Project budget")
+    Set reopenedProj = ##class(TaskTracker.Model.Project).%OpenId("PRJL6")
+    Do reopenedProj.%Reload()
+    Do $$$AssertEquals(reopenedProj.AllocatedBudget, 30000, "Updated budget persisted")
+
+    Do $$$AssertStatusOK(##class(TaskTracker.Model.Sprint).GetWorkloadSummary("PRJL6||1", .tCnt, .tHrs, .tCost), "Embedded SQL Sprint workload summary")
+    Do $$$AssertEquals(tCnt, 3, "Sprint workload task count = 3")
+    Do $$$AssertEquals(tHrs, 10, "Sprint workload total hours = 10")
+    Do $$$AssertEquals(tCost, 2000, "Sprint workload total cost = 2000")
+
+    // Курсорний вбудований SQL + ->
+    Do $$$AssertEquals(##class(TaskTracker.Model.Project).PrintProjectTasks("PRJL6", 0), 3, "Cursor embedded SQL returns 3 tasks for PRJL6")
+
+    // Динамічний SQL + ->
+    Do $$$AssertEquals(##class(TaskTracker.Model.WorkItem).SearchDynamic("Todo", "PRJL6", 4, 0), 1, "Dynamic SQL filter matches FEAT-L6")
+
+    // Тригер (INSERT + UPDATE + DELETE)
+    Do ##class(TaskTracker.Model.WorkItem).ClearAuditLog()
+    Set trgBug = ##class(TaskTracker.Model.BugReport).%New()
+    Set trgBug.Code = "BUG-TRG-TEST"
+    Set trgBug.Title = "Trigger test"
+    Set trgBug.Status = "Todo"
+    Set trgBug.Sprint = spr
+    Set trgBug.Severity = "Major"
+    Do $$$AssertStatusOK(trgBug.%Save(), "Trigger INSERT bug saved")
+
+    Do $$$AssertStatusOK(##class(TaskTracker.Model.WorkItem).UpdateStatusByCode("BUG-TRG-TEST", "Done"), "Trigger UPDATE bug status")
+    Do $$$AssertStatusOK(##class(TaskTracker.Model.WorkItem).%DeleteId(trgBug.%Id()), "Trigger DELETE bug")
+
+    Do $$$AssertEquals($Get(^TaskTrackerAudit), 3, "Trigger logged 3 operations")
+    Set e1 = ^TaskTrackerAudit(1)
+    Set e2 = ^TaskTrackerAudit(2)
+    Set e3 = ^TaskTrackerAudit(3)
+    Do $$$AssertEquals($List(e1, 2)_":"_$List(e1, 4)_":"_$List(e1, 6), "INSERT:BUG-TRG-TEST:Todo", "Trigger INSERT logged")
+    Do $$$AssertEquals($List(e2, 2)_":"_$List(e2, 5)_"->"_$List(e2, 6), "UPDATE:Todo->Done", "Trigger UPDATE old->new status logged")
+    Do $$$AssertEquals($List(e3, 2)_":"_$List(e3, 4)_":"_$List(e3, 5), "DELETE:BUG-TRG-TEST:Done", "Trigger DELETE logged")
+}
+
+/// Допоміжний підрахунок рядків, повернутих класовим запитом.
+Method CountQueryRows(classQuery As %String, args...) As %Integer
+{
+    Set rs = ##class(%Library.ResultSet).%New(classQuery)
+    Set sc = rs.Execute(args...)
+    If $$$ISERR(sc) {
+        Return -1
+    }
+    Set cnt = 0
+    While rs.Next() {
+        Set cnt = cnt + 1
+    }
+    Do rs.Close()
+    Return cnt
 }
 
 /// Точка запуску всіх тестів із термінала IRIS.
