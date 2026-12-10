@@ -1,0 +1,165 @@
+<CSP:CONTENT CHARSET="utf-8">
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TaskTracker - Developer Form</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 24px; background: #f6f8fa; color: #1f2328; }
+    .wrap { max-width: 620px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    h1 { margin: 0 0 8px; font-size: 21px; }
+    .sub { color: #59636e; margin-bottom: 18px; font-size: 13px; }
+    .field { margin-bottom: 12px; }
+    label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+    input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 14px; }
+    input[readonly] { background: #f6f8fa; color: #59636e; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .buttons { display: flex; gap: 10px; margin-top: 18px; }
+    .btn { padding: 8px 14px; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; border: 1px solid transparent; }
+    .btn-rest { background: #0969da; color: #fff; }
+    .btn-soap { background: #8250df; color: #fff; }
+    .btn-back { background: #f6f8fa; color: #1f2328; border-color: #d0d7de; }
+    .err { display: none; padding: 10px 12px; background: #ffebe9; border: 1px solid #ff8182; border-radius: 6px; margin-bottom: 14px; font-size: 13px; }
+  </style>
+</head>
+<body>
+<script language="Cache" runat="server">
+Set mode = $ZConvert(%request.Get("mode", "rest"), "L")
+If (mode '= "rest") && (mode '= "soap") { Set mode = "rest" }
+Set objId = %request.Get("OBJID")
+Set isEdit = (objId '= "")
+
+Set cid = "", fullName = "", role = "", rate = 100, exp = 1
+Set email = "", phone = "", telegram = ""
+If isEdit {
+    Set dev = ##class(TaskTracker.Model.Developer).%OpenId(objId)
+    If $IsObject(dev) {
+        Set cid = dev.CorporateId
+        Set fullName = dev.FullName
+        Set role = dev.Role
+        Set rate = dev.HourlyRate
+        Set exp = dev.YearsOfExperience
+        Set email = dev.Contacts.Email
+        Set phone = dev.Contacts.Phone
+        Set telegram = dev.Contacts.Telegram
+    }
+}
+Set modeTitle = $Select(mode="soap":"SOAP Service", 1:"RESTful Service")
+Set actionTitle = $Select(isEdit:"Edit Developer", 1:"Create Developer")
+</script>
+
+<div class="wrap">
+  <h1>#(actionTitle)# (#(modeTitle)#)</h1>
+  <div class="sub">
+    <csp:if CONDITION='mode="rest"'>
+      The form sends a JSON request to /api/tasktracker/developers via Fetch API.
+    <csp:else>
+      The form submits data to soapaction.csp, which calls TaskTracker.Web.SoapClient.
+    </csp:if>
+  </div>
+
+  <div id="errBox" class="err"></div>
+
+  <form id="devForm" method="post" action="soapaction.csp" onsubmit="#($Select(mode="rest":"return submitRest(event);",1:"return true;"))#">
+    <input type="hidden" name="action" value="#($Select(isEdit:"update",1:"create"))#" />
+    <input type="hidden" name="OBJID" value="#(..EscapeHTML(objId))#" />
+
+    <div class="field">
+      <label for="CorporateId">CorporateId *</label>
+      <input id="CorporateId" name="CorporateId" required minlength="3" value="#(..EscapeHTML(cid))#" #($Select(isEdit:"readonly",1:""))# />
+    </div>
+
+    <div class="field">
+      <label for="FullName">Full Name *</label>
+      <input id="FullName" name="FullName" required value="#(..EscapeHTML(fullName))#" />
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="Role">Role *</label>
+        <input id="Role" name="Role" required value="#(..EscapeHTML(role))#" />
+      </div>
+      <div class="field">
+        <label for="HourlyRate">Hourly Rate (10..10000) *</label>
+        <input id="HourlyRate" name="HourlyRate" type="number" step="1" min="10" max="10000" required value="#(rate)#" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="YearsOfExperience">Years of Experience (0..60)</label>
+        <input id="YearsOfExperience" name="YearsOfExperience" type="number" step="1" min="0" max="60" value="#(exp)#" />
+      </div>
+      <div class="field">
+        <label for="Email">Email *</label>
+        <input id="Email" name="Email" type="email" required value="#(..EscapeHTML(email))#" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="Phone">Phone</label>
+        <input id="Phone" name="Phone" value="#(..EscapeHTML(phone))#" />
+      </div>
+      <div class="field">
+        <label for="Telegram">Telegram</label>
+        <input id="Telegram" name="Telegram" value="#(..EscapeHTML(telegram))#" />
+      </div>
+    </div>
+
+    <div class="buttons">
+      <button type="submit" class="btn #($Select(mode="soap":"btn-soap",1:"btn-rest"))#">Save (#($ZConvert(mode,"U"))#)</button>
+      <a class="btn btn-back" href="developers.csp">Back to list</a>
+    </div>
+  </form>
+</div>
+
+<script>
+const isEdit = #($Select(isEdit:"true",1:"false"))#;
+const objId = '#($ZConvert(objId,"O","JS"))#';
+
+async function submitRest(ev) {
+  ev.preventDefault();
+  const errBox = document.getElementById('errBox');
+  errBox.style.display = 'none';
+
+  const payload = {
+    CorporateId: document.getElementById('CorporateId').value.trim(),
+    FullName: document.getElementById('FullName').value.trim(),
+    Role: document.getElementById('Role').value.trim(),
+    HourlyRate: Number(document.getElementById('HourlyRate').value),
+    YearsOfExperience: Number(document.getElementById('YearsOfExperience').value || 0),
+    Email: document.getElementById('Email').value.trim(),
+    Phone: document.getElementById('Phone').value.trim(),
+    Telegram: document.getElementById('Telegram').value.trim()
+  };
+
+  const url = isEdit
+    ? '/api/tasktracker/developers/' + encodeURIComponent(objId)
+    : '/api/tasktracker/developers';
+  const method = isEdit ? 'PUT' : 'POST';
+
+  try {
+    const resp = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      errBox.textContent = data.error || ('HTTP Error ' + resp.status);
+      errBox.style.display = 'block';
+      return false;
+    }
+    const label = isEdit ? ('Updated via REST: ' + objId) : ('Created via REST: ' + payload.CorporateId);
+    window.location.href = 'developers.csp?msg=' + encodeURIComponent(label);
+  } catch (e) {
+    errBox.textContent = e.message;
+    errBox.style.display = 'block';
+  }
+  return false;
+}
+</script>
+</body>
+</html>

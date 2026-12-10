@@ -1,0 +1,128 @@
+<CSP:CONTENT CHARSET="utf-8">
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TaskTracker - Developers (CSP + REST + SOAP)</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 24px; background: #f6f8fa; color: #1f2328; }
+    .wrap { max-width: 1180px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    .sub { color: #59636e; margin-bottom: 18px; font-size: 14px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px; }
+    .btn { display: inline-block; padding: 7px 12px; border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: 600; cursor: pointer; border: 1px solid transparent; }
+    .btn-rest { background: #0969da; color: #fff; }
+    .btn-soap { background: #8250df; color: #fff; }
+    .btn-del-rest { background: #cf222e; color: #fff; }
+    .btn-del-soap { background: #9a6700; color: #fff; }
+    .btn-link { background: #f6f8fa; color: #1f2328; border-color: #d0d7de; }
+    .alert-ok { padding: 10px 14px; background: #dafbe1; border: 1px solid #4ac26b; border-radius: 6px; margin-bottom: 14px; }
+    .alert-err { padding: 10px 14px; background: #ffebe9; border: 1px solid #ff8182; border-radius: 6px; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #d8dee4; vertical-align: middle; }
+    th { background: #f6f8fa; font-weight: 600; }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .actions form { display: inline; margin: 0; }
+    .footer { margin-top: 16px; font-size: 12px; color: #59636e; }
+  </style>
+</head>
+<body>
+<script language="Cache" runat="server">
+Set msg = %request.Get("msg")
+Set err = %request.Get("err")
+</script>
+
+<div class="wrap">
+  <h1>TaskTracker Developers</h1>
+  <div class="sub">The table is loaded directly from IRIS DB (&lt;csp:SQLQUERY&gt;), while create, edit, and delete actions use REST and SOAP services.</div>
+
+  <csp:if CONDITION="$Length(msg)>0">
+    <div class="alert-ok">#(..EscapeHTML(msg))#</div>
+  </csp:if>
+  <csp:if CONDITION="$Length(err)>0">
+    <div class="alert-err">#(..EscapeHTML(err))#</div>
+  </csp:if>
+
+  <div class="toolbar">
+    <a class="btn btn-rest" href="developerform.csp?mode=rest">+ Create (REST)</a>
+    <a class="btn btn-soap" href="developerform.csp?mode=soap">+ Create (SOAP)</a>
+    <a class="btn btn-link" href="/api/tasktracker/developers" target="_blank">REST JSON (/api/tasktracker/developers)</a>
+    <a class="btn btn-link" href="TaskTracker.Web.SoapService.cls?WSDL" target="_blank">SOAP WSDL</a>
+  </div>
+
+  <csp:SQLQUERY NAME="devQuery">
+    SELECT ID, CorporateId, FullName, "Role", HourlyRate, YearsOfExperience, Contacts_Email, Contacts_Phone, Contacts_Telegram
+    FROM TaskTracker_Model.Developer
+    ORDER BY CorporateId
+  </csp:SQLQUERY>
+
+  <table>
+    <thead>
+      <tr>
+        <th>CorporateId</th>
+        <th>Name</th>
+        <th>Role</th>
+        <th>Hourly Rate</th>
+        <th>Experience</th>
+        <th>Email</th>
+        <th>Phone</th>
+        <th>Telegram</th>
+        <th>Actions (REST / SOAP)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <csp:while CONDITION="devQuery.Next()">
+        <script language="Cache" runat="server">
+        Set rowId = devQuery.Get("ID")
+        Set rowCid = devQuery.Get("CorporateId")
+        </script>
+        <tr>
+          <td><strong>#(..EscapeHTML(rowCid))#</strong></td>
+          <td>#(..EscapeHTML(devQuery.Get("FullName")))#</td>
+          <td>#(..EscapeHTML(devQuery.Get("Role")))#</td>
+          <td>#(devQuery.Get("HourlyRate"))#</td>
+          <td>#(devQuery.Get("YearsOfExperience"))#</td>
+          <td>#(..EscapeHTML(devQuery.Get("Contacts_Email")))#</td>
+          <td>#(..EscapeHTML(devQuery.Get("Contacts_Phone")))#</td>
+          <td>#(..EscapeHTML(devQuery.Get("Contacts_Telegram")))#</td>
+          <td>
+            <div class="actions">
+              <a class="btn btn-rest" href="developerform.csp?mode=rest&OBJID=#(..EscapeURL(rowId))#">Edit (REST)</a>
+              <a class="btn btn-soap" href="developerform.csp?mode=soap&OBJID=#(..EscapeURL(rowId))#">Edit (SOAP)</a>
+              <button type="button" class="btn btn-del-rest" onclick="deleteViaRest('#($ZConvert(rowId,"O","JS"))#')">Delete (REST)</button>
+              <form method="post" action="soapaction.csp" onsubmit="return confirm('Delete developer via SOAP?');">
+                <input type="hidden" name="action" value="delete" />
+                <input type="hidden" name="OBJID" value="#(..EscapeHTML(rowId))#" />
+                <button type="submit" class="btn btn-del-soap">Delete (SOAP)</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+      </csp:while>
+    </tbody>
+  </table>
+
+  <div class="footer">
+    Page compile time: ##($ZDateTime($Horolog, 3))## | Request time: #($ZDateTime($Horolog, 3))#
+  </div>
+</div>
+
+<script>
+async function deleteViaRest(id) {
+  if (!confirm('Delete developer ' + id + ' via REST API?')) return;
+  try {
+    const resp = await fetch('/api/tasktracker/developers/' + encodeURIComponent(id), { method: 'DELETE' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      window.location.href = 'developers.csp?err=' + encodeURIComponent(data.error || ('HTTP ' + resp.status));
+      return;
+    }
+    window.location.href = 'developers.csp?msg=' + encodeURIComponent('Deleted via REST: ' + id);
+  } catch (e) {
+    window.location.href = 'developers.csp?err=' + encodeURIComponent(e.message);
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<CSP:CONTENT CHARSET="utf-8">
+<script language="Cache" method="OnPreHTTP" arguments="" returntype="%Boolean">
+Set action = $ZConvert(%request.Get("action"), "L")
+Set objId = %request.Get("OBJID")
+Set client = ##class(TaskTracker.Web.SoapClient).%New()
+Set msg = ""
+Set err = ""
+
+Try {
+    If action = "delete" {
+        Set res = client.DeleteDeveloper(objId)
+        If $Extract(res, 1, 3) = "OK:" {
+            Set msg = "Deleted via SOAP: "_objId
+        } Else {
+            Set err = res
+        }
+    } Else {
+        Set dto = ##class(TaskTracker.Web.DeveloperDTO).%New()
+        Set dto.CorporateId = %request.Get("CorporateId")
+        Set dto.FullName = %request.Get("FullName")
+        Set dto.Role = %request.Get("Role")
+        Set dto.HourlyRate = +%request.Get("HourlyRate")
+        Set dto.YearsOfExperience = +%request.Get("YearsOfExperience")
+        Set dto.Email = %request.Get("Email")
+        Set dto.Phone = %request.Get("Phone")
+        Set dto.Telegram = %request.Get("Telegram")
+
+        If action = "update" {
+            Set res = client.UpdateDeveloper(objId, dto)
+            If $Extract(res, 1, 3) = "OK:" {
+                Set msg = "Updated via SOAP: "_objId
+            } Else {
+                Set err = res
+            }
+        } Else {
+            Set res = client.CreateDeveloper(dto)
+            If $Extract(res, 1, 3) = "OK:" {
+                Set msg = "Created via SOAP: "_dto.CorporateId
+            } Else {
+                Set err = res
+            }
+        }
+    }
+} Catch ex {
+    Set err = ex.DisplayString()
+}
+
+If err '= "" {
+    Set %response.Redirect = "developers.csp?err="_$ZConvert($ZConvert(err, "O", "UTF8"), "O", "URL")
+} Else {
+    Set %response.Redirect = "developers.csp?msg="_$ZConvert($ZConvert(msg, "O", "UTF8"), "O", "URL")
+}
+Return 1
+</script>
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>SOAP Redirect</title></head>
+<body>Processing SOAP request...</body>
+</html>
